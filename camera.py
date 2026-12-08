@@ -1,6 +1,5 @@
 """
-camera.py — Orbit camera with Maya-style controls.
-v1.3 — Replaced FPS camera with orbit camera (target + azimuth/elevation/distance).
+camera.py: Orbit camera with Maya-style controls (target + azimuth/elevation/distance).
 
 Controls (in main.py):
     Alt + LMB drag  = Orbit (tumble)
@@ -11,10 +10,11 @@ Controls (in main.py):
 
 import glm
 import math
-import numpy as np
 
 
 class Camera:
+    MIN_DISTANCE = 0.1
+
     def __init__(self):
         # Target point (what the camera orbits around / looks at)
         self.target_x: float = 0.0
@@ -29,9 +29,8 @@ class Camera:
         # Lens
         self.fov: float = 60.0
 
-        # Clipping
-        self.near: float = 0.01
-        self.far: float = 500.0
+        # Largest side of the model, for clipping and the distance limit
+        self.model_size: float = 2.0
 
     def _get_position(self) -> glm.vec3:
         """Calculate camera position from orbit parameters."""
@@ -59,7 +58,9 @@ class Camera:
     def get_projection_matrix(self, aspect_ratio: float) -> glm.mat4:
         """Build perspective projection matrix."""
         fov_rad = glm.radians(max(self.fov, 1.0))
-        return glm.perspective(fov_rad, aspect_ratio, self.near, self.far)
+        near = max(0.01, self.model_size * 0.001)
+        far = max(500.0, self.distance * 5.0, self.model_size * 10.0)
+        return glm.perspective(fov_rad, aspect_ratio, near, far)
 
     def get_right_vector(self) -> glm.vec3:
         """Get the camera's local right direction (for panning)."""
@@ -73,7 +74,7 @@ class Camera:
 
     def orbit(self, delta_x: float, delta_y: float, sensitivity: float = 0.3):
         """Orbit around the target (Alt + LMB)."""
-        self.azimuth -= delta_x * sensitivity
+        self.azimuth = (self.azimuth - delta_x * sensitivity + 180.0) % 360.0 - 180.0
         self.elevation += delta_y * sensitivity
         self.elevation = max(-89.0, min(89.0, self.elevation))
 
@@ -88,7 +89,21 @@ class Camera:
     def dolly(self, amount: float, sensitivity: float = 0.1):
         """Move closer/farther from target (Alt + RMB or scroll)."""
         self.distance *= (1.0 - amount * sensitivity)
-        self.distance = max(0.1, min(1000.0, self.distance))
+        self.distance = max(self.MIN_DISTANCE, min(self.max_distance, self.distance))
+
+    @property
+    def max_distance(self) -> float:
+        return max(1000.0, self.model_size * 20.0)
+
+    def set_model_size(self, bounds: dict):
+        """Adapt clipping and limits to a model, without moving the camera."""
+        size = float(max(bounds['size']))
+        self.model_size = size if size >= 0.001 else 2.0
+
+    def fit_distance(self) -> float:
+        """Distance to see the whole model."""
+        half_fov = math.radians(self.fov / 2.0)
+        return (self.model_size / 2.0) / math.tan(half_fov) * 1.5
 
     def fit_to_bounds(self, bounds: dict):
         """
@@ -98,33 +113,15 @@ class Camera:
             bounds: dict with 'min', 'max', 'center', 'size' as np.ndarray(3,)
         """
         center = bounds['center']
-        size = bounds['size']
-
-        max_dim = float(max(size[0], size[1], size[2]))
-        if max_dim < 0.001:
-            max_dim = 2.0
+        self.set_model_size(bounds)
 
         # Target = center of model
         self.target_x = float(center[0])
         self.target_y = float(center[1])
         self.target_z = float(center[2])
 
-        # Distance to see the whole model
-        half_fov = math.radians(self.fov / 2.0)
-        self.distance = (max_dim / 2.0) / math.tan(half_fov) * 1.5
+        self.distance = self.fit_distance()
 
         # Level view, from the front
         self.azimuth = 0.0
         self.elevation = 15.0
-
-        # Adjust clipping
-        self.near = max(0.01, max_dim * 0.001)
-        self.far = max(500.0, self.distance * 5.0)
-
-        print(f"[camera] Fit to model: target=({self.target_x:.1f}, "
-              f"{self.target_y:.1f}, {self.target_z:.1f}), "
-              f"distance={self.distance:.1f}")
-
-    def reset(self):
-        """Reset camera to default position."""
-        self.__init__()

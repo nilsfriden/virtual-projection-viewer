@@ -1,15 +1,3 @@
-# Virtual Projection Viewer — build workflow
-# v3 (2026-09-10)
-#   - macOS: build a real .app bundle (--windowed) so the file dialog works
-#   - macOS: declare NSAppleEventsUsageDescription, required for osascript-
-#     backed file pickers on recent macOS
-#   - macOS: sign AFTER the plist edit (editing a bundle invalidates its signature)
-#   - Windows job unchanged from v2
-#
-# v2 (2026-09-10)
-#   - bundle ndi-python (NDIlib) so releases have real NDI, not just the fallback
-#   - ad-hoc codesign the macOS bundle so its internal dylibs load
-
 name: Build
 
 on:
@@ -37,22 +25,7 @@ jobs:
         run: python -c "import NDIlib; print('NDIlib OK')"
 
       - name: Build exe
-        shell: bash
-        run: |
-          python -m PyInstaller \
-            --name "VirtualProjectionViewer" \
-            --onedir \
-            --noconfirm \
-            --hidden-import moderngl \
-            --hidden-import glm \
-            --hidden-import numpy \
-            --hidden-import tkinter \
-            --hidden-import tkinter.filedialog \
-            --hidden-import NDIlib \
-            --collect-all NDIlib \
-            --collect-all imgui_bundle \
-            --collect-all moderngl \
-            main.py
+        run: .\build.bat
 
       - name: Zip artifact
         shell: bash
@@ -83,59 +56,14 @@ jobs:
       - name: Verify NDI is importable
         run: python -c "import NDIlib; print('NDIlib OK')"
 
-      # --windowed produces dist/VirtualProjectionViewer.app alongside the
-      # plain onedir folder. The .app is what we ship: a bare binary is not
-      # permitted to send Apple events, which is what the imgui_bundle file
-      # dialog uses under the hood.
       - name: Build app
-        run: |
-          python -m PyInstaller \
-            --name "VirtualProjectionViewer" \
-            --onedir \
-            --windowed \
-            --noconfirm \
-            --osx-bundle-identifier se.velourfilm.virtualprojectionviewer \
-            --hidden-import moderngl \
-            --hidden-import glm \
-            --hidden-import numpy \
-            --hidden-import tkinter \
-            --hidden-import tkinter.filedialog \
-            --hidden-import NDIlib \
-            --collect-all NDIlib \
-            --collect-all imgui_bundle \
-            --collect-all moderngl \
-            main.py
-
-      # Without this key macOS denies the Apple event outright and the
-      # picker throws before it can draw anything.
-      - name: Add Apple events usage description
-        run: |
-          PLIST=dist/VirtualProjectionViewer.app/Contents/Info.plist
-          /usr/libexec/PlistBuddy -c \
-            "Add :NSAppleEventsUsageDescription string 'Virtual Projection Viewer uses this to show the file picker when you load a model.'" \
-            "$PLIST"
-          /usr/libexec/PlistBuddy -c \
-            "Add :NSHighResolutionCapable bool true" \
-            "$PLIST" || true
-          plutil -lint "$PLIST"
-
-      # Must come after the plist edit — any change to bundle contents
-      # invalidates an existing signature.
-      - name: Ad-hoc codesign
-        run: |
-          codesign --force --deep --sign - dist/VirtualProjectionViewer.app
-          codesign --verify --verbose dist/VirtualProjectionViewer.app
-
-      - name: Zip artifact
-        run: |
-          cd dist
-          zip -ry ../VirtualProjectionViewer-macOS.zip VirtualProjectionViewer.app/
+        run: ./build_mac.sh
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: VirtualProjectionViewer-macOS
-          path: VirtualProjectionViewer-macOS.zip
+          path: dist/VirtualProjectionViewer-macOS.zip
 
   release:
     needs: [build-windows, build-macos]

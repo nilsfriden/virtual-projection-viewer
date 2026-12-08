@@ -1,18 +1,11 @@
 """
-ndi_input.py — NDI source discovery and frame capture.
-v1.0
+ndi_input.py: NDI source discovery and frame capture.
 
-Wraps ndi-python for source discovery and video frame reception.
-Falls back to a test-pattern generator if NDI is not available,
-so the rest of the app can be developed without NDI installed.
-
-Requires:
-  - pip install ndi-python
-  - NDI Runtime installed: https://ndi.video/tools/
+Wraps ndi-python, which includes the NDI library itself. Without it the app
+still runs, with only the built-in test pattern.
 """
 
 import numpy as np
-import time
 
 # --- Try to import NDI bindings ---
 try:
@@ -20,9 +13,8 @@ try:
     NDI_AVAILABLE = True
 except ImportError:
     NDI_AVAILABLE = False
-    print("[ndi_input] WARNING: ndi-python not found. Using test pattern fallback.")
-    print("           Install with: pip install ndi-python")
-    print("           Also install NDI Runtime from https://ndi.video/tools/")
+    print("[ndi_input] ndi-python not found, so there is only the test pattern.")
+    print("            Install with: pip install ndi-python")
 
 
 class NDIReceiver:
@@ -59,12 +51,9 @@ class NDIReceiver:
         return self._connected_source_name
 
     @property
-    def frame_width(self) -> int:
-        return self._frame_width
-
-    @property
-    def frame_height(self) -> int:
-        return self._frame_height
+    def is_connected(self) -> bool:
+        """Whether the source is there right now."""
+        return self._recv is not None and ndi.recv_get_no_connections(self._recv) > 0
 
     def discover_sources(self, wait_ms: int = 500) -> list[str]:
         """
@@ -132,8 +121,9 @@ class NDIReceiver:
             return None
 
         try:
-            # ndi-python returns (frame_type, video, audio, metadata)
-            result = ndi.recv_capture_v2(self._recv, 0)
+            # ndi-python returns (frame_type, video, audio, metadata).
+            # Video only: sound would have to be fetched and freed as well.
+            result = ndi.recv_capture_v2(self._recv, 0, True, False, False)
             frame_type = result[0]
             video_frame = result[1]
 
@@ -170,7 +160,7 @@ class NDIReceiver:
 
 class TestPatternGenerator:
     """
-    Generates a simple animated test pattern when NDI is unavailable.
+    Generates a simple animated test pattern, for use without an NDI source.
     Outputs BGRA uint8 arrays matching the NDI frame format.
     """
 
@@ -178,37 +168,6 @@ class TestPatternGenerator:
         self.width = width
         self.height = height
         self._frame_count = 0
-        self._sources = ["Test Pattern 1080p", "Test Pattern 720p"]
-
-    @property
-    def available(self) -> bool:
-        return True
-
-    @property
-    def connected_source(self) -> str:
-        return "Test Pattern"
-
-    @property
-    def frame_width(self) -> int:
-        return self.width
-
-    @property
-    def frame_height(self) -> int:
-        return self.height
-
-    def discover_sources(self, wait_ms: int = 500) -> list[str]:
-        return list(self._sources)
-
-    def connect(self, source_name: str) -> bool:
-        if "720" in source_name:
-            self.width, self.height = 1280, 720
-        else:
-            self.width, self.height = 1920, 1080
-        print(f"[test_pattern] Using {self.width}x{self.height} test pattern")
-        return True
-
-    def disconnect(self):
-        pass
 
     def capture_frame(self) -> np.ndarray:
         """Generate a color-bar test pattern with moving indicator."""
@@ -238,18 +197,3 @@ class TestPatternGenerator:
 
         self._frame_count += 1
         return frame
-
-    def destroy(self):
-        pass
-
-
-def create_receiver() -> NDIReceiver | TestPatternGenerator:
-    """
-    Factory: returns NDIReceiver if NDI is available, otherwise TestPatternGenerator.
-    """
-    if NDI_AVAILABLE:
-        recv = NDIReceiver()
-        if recv.available:
-            return recv
-        print("[ndi_input] NDI init failed, falling back to test pattern.")
-    return TestPatternGenerator()

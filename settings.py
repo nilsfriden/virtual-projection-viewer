@@ -1,16 +1,30 @@
 """
-settings.py — Persistent settings via JSON file.
-v1.4
+settings.py: Persistent settings via JSON file.
 
-Saves and loads user preferences between sessions.
-File is stored next to the executable / script.
+Saves and loads user preferences between sessions, in the user's own settings
+folder. Writing inside a macOS app breaks its signature, and a new version of
+the app would not find the file.
 """
 
 import json
+import os
+import sys
 from pathlib import Path
 
-# Settings file location: same directory as the script
-SETTINGS_FILE = Path(__file__).parent / "settings.json"
+
+def _settings_folder() -> Path:
+    home = Path.home()
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or home)
+    elif sys.platform == "darwin":
+        base = home / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    return base / "VirtualProjectionViewer"
+
+
+SETTINGS_FILE = _settings_folder() / "settings.json"
+OLD_SETTINGS_FILE = Path(__file__).parent / "settings.json"     # up to v1.7
 
 # Defaults
 DEFAULTS = {
@@ -38,25 +52,29 @@ DEFAULTS = {
     # Paths / sources
     "last_model_path": "",
     "last_ndi_source": "",
+
+    # Panel
+    "closed_sections": ["MODEL POSITION"],
 }
 
 
 def load_settings() -> dict:
-    """Load settings from JSON file, falling back to defaults."""
-    settings = dict(DEFAULTS)
-    try:
-        if SETTINGS_FILE.exists():
-            with open(SETTINGS_FILE, "r") as f:
-                saved = json.load(f)
+    """Load settings from JSON file, falling back to defaults.
+
+    The extra key "found" says whether there was a file.
+    """
+    settings = dict(DEFAULTS, found=False)
+    for path in (SETTINGS_FILE, OLD_SETTINGS_FILE):
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
             # Merge saved values over defaults (handles new keys gracefully)
-            for key in DEFAULTS:
-                if key in saved:
-                    settings[key] = saved[key]
-            print(f"[settings] Loaded from {SETTINGS_FILE}")
-        else:
-            print("[settings] No settings file found, using defaults")
-    except Exception as e:
-        print(f"[settings] Error loading settings: {e}")
+            settings.update({key: saved[key] for key in DEFAULTS if key in saved})
+            settings["found"] = True
+            break
+        except FileNotFoundError:
+            continue
+        except Exception as e:
+            print(f"[settings] Error loading {path}: {e}")
     return settings
 
 
@@ -65,8 +83,7 @@ def save_settings(settings: dict):
     try:
         # Only save keys that exist in DEFAULTS (don't store junk)
         clean = {k: settings[k] for k in DEFAULTS if k in settings}
-        with open(SETTINGS_FILE, "w") as f:
-            json.dump(clean, f, indent=2)
-        print(f"[settings] Saved to {SETTINGS_FILE}")
+        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps(clean, indent=2), encoding="utf-8")
     except Exception as e:
         print(f"[settings] Error saving settings: {e}")

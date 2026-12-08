@@ -1,6 +1,5 @@
 """
-renderer.py — OpenGL rendering via moderngl.
-v1.0
+renderer.py: OpenGL rendering via moderngl.
 
 Handles shader compilation, VAO/VBO setup from .obj data,
 NDI texture upload, and draw calls.
@@ -54,8 +53,8 @@ out vec4 fragColor;
 
 void main() {
     vec4 texel = texture(u_texture, v_texcoord);
-    // NDI is BGRA, swap to RGBA
-    fragColor = vec4(texel.b, texel.g, texel.r, texel.a) * u_brightness;
+    // NDI is BGRA, swap to RGBA. Transparent parts are black, as from a projector.
+    fragColor = vec4(texel.bgr * texel.a * u_brightness, 1.0);
 }
 """
 
@@ -68,26 +67,19 @@ in vec3 in_position;
 uniform mat4 u_view;
 uniform mat4 u_projection;
 
-out vec3 v_world_pos;
-
 void main() {
     gl_Position = u_projection * u_view * vec4(in_position, 1.0);
-    v_world_pos = in_position;
 }
 """
 
 GRID_FRAGMENT_SHADER = """
 #version 330 core
 
-in vec3 v_world_pos;
+uniform vec3 u_color;
 out vec4 fragColor;
 
 void main() {
-    // Grid pattern based on world position
-    vec2 grid = abs(fract(v_world_pos.xz) - 0.5);
-    float line = min(grid.x, grid.y);
-    float alpha = 1.0 - smoothstep(0.0, 0.05, line);
-    fragColor = vec4(1.0, 1.0, 1.0, alpha * 0.4);
+    fragColor = vec4(u_color, 1.0);
 }
 """
 
@@ -97,8 +89,10 @@ class SceneRenderer:
     Manages the OpenGL scene: model geometry, texture, grid, and rendering.
     """
 
-    def __init__(self, ctx: moderngl.Context):
+    def __init__(self, ctx: moderngl.Context, background: tuple, grid: tuple, blank: tuple):
+        """Colors are RGB from 0 to 1. The model is blank until there is a picture."""
         self.ctx = ctx
+        self.background = background
 
         # Compile shader programs
         self.prog = ctx.program(
@@ -109,6 +103,10 @@ class SceneRenderer:
             vertex_shader=GRID_VERTEX_SHADER,
             fragment_shader=GRID_FRAGMENT_SHADER,
         )
+
+        self.grid_prog["u_color"].value = grid
+        r, g, b = (round(c * 255) for c in blank)
+        self.blank = ctx.texture((1, 1), 4, bytes((b, g, r, 255)))
 
         # State
         self.vao = None
@@ -165,28 +163,41 @@ class SceneRenderer:
         flipped = np.flipud(frame_data)
         self.texture.write(flipped.tobytes())
 
-    def render(self, view: glm.mat4, projection: glm.mat4):
+    @property
+    def texture_size(self) -> tuple[int, int] | None:
+        return self.texture.size if self.texture else None
+
+    def clear_texture(self):
+        """Drop the picture, so the model is blank again."""
+        if self.texture:
+            self.texture.release()
+            self.texture = None
+
+    def render(self, view: glm.mat4, projection: glm.mat4, viewport: tuple):
         """
-        Render the scene: grid + textured model.
+        Render the scene, grid + textured model, in one part of the window.
         """
-        self.ctx.enable(moderngl.DEPTH_TEST)
-        self.ctx.enable(moderngl.BLEND)
-        self.ctx.clear(0.08, 0.08, 0.08, 1.0)
+        self.ctx.viewport = viewport
+        self.ctx.disable(moderngl.BLEND)
+        self.ctx.clear(*self.background, 1.0, viewport=viewport)
 
         # --- Render grid ---
+        # Without depth, so it is always behind the model and never cuts into the floor
+        self.ctx.disable(moderngl.DEPTH_TEST)
         if self.grid_vao:
             self.grid_prog["u_view"].write(_mat4_bytes(view))
             self.grid_prog["u_projection"].write(_mat4_bytes(projection))
             self.grid_vao.render(moderngl.LINES)
 
         # --- Render model ---
-        if self.vao and self.texture:
+        self.ctx.enable(moderngl.DEPTH_TEST)
+        if self.vao:
             self.prog["u_model"].write(_mat4_bytes(self.model_matrix))
             self.prog["u_view"].write(_mat4_bytes(view))
             self.prog["u_projection"].write(_mat4_bytes(projection))
-            self.prog["u_brightness"].value = self.brightness
+            self.prog["u_brightness"].value = self.brightness if self.texture else 1.0
 
-            self.texture.use(location=0)
+            (self.texture or self.blank).use(location=0)
             self.prog["u_texture"].value = 0
 
             self.vao.render(moderngl.TRIANGLES)
@@ -243,7 +254,7 @@ class SceneRenderer:
 
     def destroy(self):
         """Release all GPU resources."""
-        for resource in [self.vao, self.vbo, self.texture,
+        for resource in [self.vao, self.vbo, self.texture, self.blank,
                          self.grid_vao, self.grid_vbo]:
             if resource:
                 resource.release()

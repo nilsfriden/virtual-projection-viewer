@@ -1,6 +1,5 @@
 """
-obj_loader.py — Simple Wavefront .obj parser for moderngl.
-v1.2 — Added bounding box calculation.
+obj_loader.py: Simple Wavefront .obj parser for moderngl.
 
 Parses vertices, texture coordinates, and faces.
 Returns interleaved float32 array: [x, y, z, u, v, ...] per vertex.
@@ -18,6 +17,7 @@ def load_obj(filepath: str) -> dict:
         dict with:
             'vertices': np.ndarray of shape (N, 5) [x, y, z, u, v], float32
             'bounds': dict with 'min' (3,), 'max' (3,), 'center' (3,), 'size' (3,)
+            'has_uvs': whether the file has texture coordinates
     """
     filepath = Path(filepath)
     if not filepath.exists():
@@ -27,7 +27,7 @@ def load_obj(filepath: str) -> dict:
     texcoords = []
     faces = []
 
-    with open(filepath, "r") as f:
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -59,7 +59,9 @@ def load_obj(filepath: str) -> dict:
                     faces.append(face_verts[i + 1])
 
     if not positions:
-        raise ValueError(f"No vertices found in {filepath}")
+        raise ValueError("It has no vertices.")
+    if not faces:
+        raise ValueError("It has no faces.")
 
     # Build interleaved array
     has_uvs = len(texcoords) > 0
@@ -94,7 +96,8 @@ def load_obj(filepath: str) -> dict:
             'max': bbox_max,
             'center': bbox_center,
             'size': bbox_size,
-        }
+        },
+        'has_uvs': has_uvs,
     }
 
 

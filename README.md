@@ -1,27 +1,33 @@
-# Virtual Projection Viewer
+# <img src="docs/icon.png" width="48" align="top" alt=""> Virtual Projection Viewer
 
-Preview NDI video content projected onto a 3D room model in real-time. A virtual walkthrough tool for immersive projection rooms.
+Preview NDI video projected onto a 3D room model, live.
 
-Built as a lightweight alternative to TouchDesigner for previewing multi-surface projection layouts during editing.
+A lightweight alternative to TouchDesigner for checking multi-surface projection layouts while you edit.
+
+![Virtual Projection Viewer window](docs/screenshot.png)
 
 ## What it does
 
 - Receives a live NDI video stream (DaVinci Resolve, Premiere, OBS, etc.)
 - Maps the video as a texture onto a `.obj` 3D model of the room
-- Provides a Maya-style orbit camera to navigate the space
-- On-screen controls for camera, model transform, texture rotation, and resolution scaling
-- Saves/loads all settings between sessions
+- Gives you a Maya-style orbit camera to move around the space
+- Has controls for the camera, the model's position, picture rotation, resolution and brightness
+- Lists NDI sources as they appear, and reconnects to the last one by itself
+- Includes a test pattern for checking a model without a source
+- Remembers the model, source, camera and settings between sessions
 
-## Requirements
+## Download
 
-- Python 3.10+ (3.12 recommended)
-- [NDI Runtime](https://ndi.video/tools/) installed (free — the app works without it using a test pattern, but you need it for actual NDI input)
+Get the Windows or macOS zip from [Releases](../../releases). NDI is included.
 
-## Quick start
+The macOS app is not notarized. The first time, allow it under System Settings > Privacy & Security, and let it find devices on your local network so it can see NDI sources.
+
+## Run from source
+
+Needs Python 3.10 or later (3.12 recommended).
 
 ```bash
 pip install -r requirements.txt
-pip install ndi-python    # optional, for NDI input
 python main.py
 python main.py --model room.obj
 ```
@@ -30,36 +36,37 @@ python main.py --model room.obj
 
 | Input | Action |
 |---|---|
-| Alt + LMB drag | Orbit (tumble) |
-| Alt + MMB drag | Pan |
-| Alt + RMB drag / Scroll | Dolly |
-| F | Fit camera to model |
+| Alt + left drag | Orbit |
+| Alt + middle drag | Pan |
+| Alt + right drag, or scroll | Zoom |
+| F | Fit the camera to the model |
 | Escape | Quit |
 
-## Pre-built binaries
+On a Mac, Alt is the Option key.
 
-Download from [Releases](../../releases). The NDI Runtime must be installed separately on the target machine.
+On the sliders, Shift-drag is ten times finer, double-click resets, and you can click the value to type one.
 
-## Building from source
+## Build
 
 ```bash
+pip install -r requirements.txt
 pip install pyinstaller
-# Windows
-build.bat
-# See .github/workflows/build.yml for macOS build
+.\build.bat       # Windows
+./build_mac.sh    # macOS
 ```
 
-## Architecture
+## Files
 
 ```
-main.py        — Application loop, UI, input handling, settings
-renderer.py    — OpenGL shaders, texture management, scene rendering
-camera.py      — Maya-style orbit camera (target + azimuth/elevation/distance)
-ndi_input.py   — NDI discovery + frame capture (with test-pattern fallback)
-obj_loader.py  — Wavefront .obj parser with bounding box calculation
-settings.py    — JSON settings persistence
+main.py        Application loop, window, input handling
+theme.py       Colors, fonts and widgets
+renderer.py    OpenGL shaders, texture management, scene rendering
+camera.py      Maya-style orbit camera (target + azimuth/elevation/distance)
+ndi_input.py   NDI discovery and frame capture, test pattern
+obj_loader.py  Wavefront .obj parser with bounding box calculation
+settings.py    JSON settings persistence
 ```
 
 ## License
 
-MIT
+MIT. The fonts in `assets/fonts` are under the SIL Open Font License.
