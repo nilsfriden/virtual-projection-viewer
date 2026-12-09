@@ -69,4 +69,4 @@ settings.py    JSON settings persistence
 
 ## License
 
-MIT. The fonts in `assets/fonts` are under the SIL Open Font License.
+MIT. Inter, the font in `assets/fonts`, is under the SIL Open Font License.

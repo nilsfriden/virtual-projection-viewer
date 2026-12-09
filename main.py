@@ -33,7 +33,7 @@ from ndi_input import NDIReceiver, TestPatternGenerator
 from obj_loader import load_obj, generate_test_cube
 from settings import load_settings, save_settings
 
-VERSION = "1.8"
+VERSION = "1.9"
 NAME = "Virtual Projection Viewer"
 
 PANEL_W = 340
@@ -218,12 +218,12 @@ class App:
     def _source_state(self) -> tuple[str, int]:
         """The status token and its color."""
         if self.source == TEST_PATTERN:
-            return "TEST PATTERN", theme.MUTED
+            return "Test pattern", theme.MUTED
         if self._last_frame is not None and time.perf_counter() - self._last_frame_time < 2:
-            return "LIVE", theme.ACCENT
+            return "Live", theme.ACCENT
         if self.ndi.is_connected:
-            return "NO NEW FRAMES", theme.MUTED
-        return "WAITING FOR SOURCE", theme.MUTED
+            return "No new frames", theme.MUTED
+        return "Waiting for source", theme.MUTED
 
     # -------------------------------------------------------------------
     # Window
@@ -248,31 +248,33 @@ class App:
         draw.add_line((0, height - 1), (width, height - 1), theme.u32(theme.LINE))
         draw.add_circle_filled((px(20), height / 2), px(4), theme.u32(theme.ACCENT))
 
-        imgui.push_font(theme.jost_semibold, 14 * theme.JOST_LINE)
+        theme.push_text(13, 600)
         y = (height - imgui.get_text_line_height()) / 2
-        end = theme.spaced(NAME.upper(), (px(36), y), theme.TEXT, px(2))
+        draw.add_text((round(px(36)), round(y)), theme.u32(theme.TEXT), NAME)
+        end = px(36) + imgui.calc_text_size(NAME).x
         imgui.pop_font()
 
-        theme.push_mono(12)
+        theme.push_text(12)
         y = (height - imgui.get_text_line_height()) / 2
         draw.add_text((round(end + px(12)), round(y)), theme.u32(theme.MUTED), f"v{VERSION}")
         end += px(12) + imgui.calc_text_size(f"v{VERSION}").x
         imgui.pop_font()
 
-        theme.push_mono(11)
+        theme.push_text(12, 500)
         token, color = self._source_state()
-        x = width - px(16) - theme.spaced_width(token, px(1))
+        x = width - px(16) - imgui.calc_text_size(token).x
         if x > end + px(16):
-            theme.spaced(token, (x, (height - imgui.get_text_line_height()) / 2), color, px(1))
+            y = (height - imgui.get_text_line_height()) / 2
+            draw.add_text((round(x), round(y)), theme.u32(color), token)
         imgui.pop_font()
         imgui.end()
 
     def _draw_status_bar(self):
         left, _, right, top = self._view_area()
-        self._begin("##status", left, top, right, imgui.get_io().display_size.y, padding=(12, 0))
+        self._begin("##status", left, top, right, imgui.get_io().display_size.y)
         draw = imgui.get_window_draw_list()
         draw.add_line((left, top), (right, top), theme.u32(theme.LINE))
-        theme.push_mono(12)
+        theme.push_text(12)
         y = round(top + (px(STATUS_H) - imgui.get_text_line_height()) / 2)
         facts = f"{self._screen_fps:.0f} fps on screen"
         if self.scene.texture_size:
@@ -280,13 +282,13 @@ class App:
             if self.texture_rotation % 2:
                 w, h = h, w
             facts = f"Shown at {w} × {h} · " + facts
-        x = round(right - px(12) - imgui.calc_text_size(facts).x)
+        x = round(right - px(16) - imgui.calc_text_size(facts).x)
         draw.add_text((x, y), theme.u32(theme.MUTED), facts)
         alt = "Option" if sys.platform == "darwin" else "Alt"
         hints = [f"{alt}-drag to orbit", "middle to pan", "right or scroll to zoom", "F to fit"]
-        while hints and left + px(36) + imgui.calc_text_size(" · ".join(hints)).x > x:
+        while hints and left + px(40) + imgui.calc_text_size(" · ".join(hints)).x > x:
             hints.pop()     # a narrow window shows fewer
-        draw.add_text((round(left + px(12)), y), theme.u32(theme.MUTED), " · ".join(hints))
+        draw.add_text((round(left + px(16)), y), theme.u32(theme.MUTED), " · ".join(hints))
         imgui.pop_font()
         imgui.end()
 
@@ -297,7 +299,7 @@ class App:
         draw.add_line((px(PANEL_W), px(HEADER_H)), (px(PANEL_W), bottom), theme.u32(theme.LINE))
 
         # The foot is measured while it is drawn, so its height is the one from the last frame
-        foot = getattr(self, "_foot_height", px(52))
+        foot = getattr(self, "_foot_height", px(theme.ROW + 24))
         imgui.push_style_var(imgui.StyleVar_.window_padding, (px(16), px(12)))
         imgui.begin_child("##settings", (px(PANEL_W), bottom - px(HEADER_H) - foot),
                           imgui.ChildFlags_.always_use_window_padding)
@@ -318,14 +320,15 @@ class App:
         imgui.end()
 
     def _section(self, name: str, *actions: str) -> tuple[bool, str]:
-        was_open = name not in self._closed_sections
+        key = name.upper()      # as the settings file has had it since v1.8
+        was_open = key not in self._closed_sections
         is_open, action = theme.section(name, was_open, actions)
         if is_open != was_open:
-            self._closed_sections.symmetric_difference_update([name])
+            self._closed_sections.symmetric_difference_update([key])
         return is_open, action
 
     def _draw_source_section(self):
-        theme.section("SOURCE")
+        theme.section("Source")
         names = list(self.ndi_sources)
         if self.source != TEST_PATTERN and self.source not in names:
             names.insert(0, self.source)
@@ -333,7 +336,7 @@ class App:
         imgui.push_style_var(imgui.StyleVar_.item_spacing, (px(8), 0))
         for name in names:
             picked = name == self.source
-            dot = theme.OK if picked and token == "LIVE" else theme.FIELD_LINE
+            dot = theme.OK if picked and token == "Live" else theme.FIELD_LINE
             if theme.list_row(name, picked, dot, name):
                 self._pick_source(name)
         picked = self.source == TEST_PATTERN
@@ -343,7 +346,7 @@ class App:
 
         if not self.ndi.available:
             line = "NDI could not start on this computer"
-        elif token == "WAITING FOR SOURCE":
+        elif token == "Waiting for source":
             line = "Connects when the source is back"
         elif self._last_frame is not None and self.source != TEST_PATTERN:
             h, w = self._last_frame.shape[:2]
@@ -353,23 +356,23 @@ class App:
         else:
             line = ""
         imgui.dummy((0, 0))
-        theme.push_mono(12)
+        theme.push_text(12)
         imgui.text_colored(theme.vec(theme.MUTED), line)
         imgui.pop_font()
 
     def _draw_picture_section(self):
-        is_open, _ = self._section("PICTURE")
+        is_open, _ = self._section("Picture")
         if not is_open:
             return
         self.texture_rotation = theme.segments("Rotate", ROTATIONS, self.texture_rotation)
-        self._next_row()
+        self._next_row(8)
         self.res_scale = theme.segments("Resolution", RESOLUTIONS, self.res_scale)
-        self._next_row()
+        self._next_row(8)
         self.scene.brightness = theme.slider("Brightness", self.scene.brightness, 0, 2, 1, limits=(0, 2))
         self._next_row()
 
     def _draw_camera_section(self):
-        is_open, action = self._section("CAMERA", "Fit", "Reset")
+        is_open, action = self._section("Camera", "Fit", "Reset")
         c = self.camera
         if action == "Reset":
             c.fov = 60.0
@@ -396,7 +399,7 @@ class App:
         self._next_row()
 
     def _draw_position_section(self):
-        is_open, action = self._section("MODEL POSITION", "Reset")
+        is_open, action = self._section("Model position", "Reset")
         if action == "Reset":
             self._reset_position()
         if not is_open:
@@ -410,10 +413,10 @@ class App:
         self.model_rot_y = theme.slider("Turn", self.model_rot_y, -180, 180, 0, 1, limits=(-180, 180))
         self._next_row()
 
-    def _next_row(self):
-        """Move below the 28 px row that was just drawn."""
+    def _next_row(self, gap: float = 4):
+        """Move below the row that was just drawn. A row of buttons needs more room than a slider."""
         x = imgui.get_window_pos().x + px(16)
-        y = imgui.get_item_rect_min().y + px(28 + 6)
+        y = imgui.get_item_rect_min().y + px(theme.ROW + gap)
         imgui.set_cursor_screen_pos((x, y))
         imgui.dummy((0, 0))
         imgui.set_cursor_screen_pos((x, y))
@@ -425,23 +428,21 @@ class App:
         sentence, detail = self._notice
         width = px(PANEL_W - 32)
         imgui.push_style_color(imgui.Col_.child_bg, theme.vec(theme.ERROR_BG))
-        imgui.push_style_var(imgui.StyleVar_.child_rounding, px(6))
-        imgui.push_style_var(imgui.StyleVar_.window_padding, (px(12), px(10)))
+        imgui.push_style_var(imgui.StyleVar_.child_rounding, px(8))
+        imgui.push_style_var(imgui.StyleVar_.window_padding, (px(12), px(8)))
         imgui.begin_child("##notice", (width, 0),
                           imgui.ChildFlags_.always_use_window_padding | imgui.ChildFlags_.auto_resize_y)
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, (px(8), px(4)))
         imgui.push_text_wrap_pos(0)
-        theme.push_jost(14)
         imgui.text_colored(theme.vec(theme.ERROR), sentence)
-        imgui.pop_font()
-        theme.push_mono(12)
+        theme.push_text(12)
         if detail:
-            imgui.text_colored(theme.vec(theme.TEXT), detail)
+            imgui.text_colored(imgui.ImVec4(*theme.rgb(theme.ERROR), 0.85), detail)
         imgui.pop_text_wrap_pos()
-        imgui.push_style_color(imgui.Col_.button, theme.vec(theme.ERROR_BG))
-        if imgui.small_button("Dismiss"):
+        if theme.link("Dismiss", theme.ERROR):
             self._notice = None
-        imgui.pop_style_color()
         imgui.pop_font()
+        imgui.pop_style_var()
         imgui.end_child()
         imgui.pop_style_var(2)
         imgui.pop_style_color()
@@ -449,13 +450,14 @@ class App:
     def _draw_model_row(self):
         imgui.begin_disabled(self._file_dialog is not None)
         # Amber until there is a model: then the picture is what matters
-        if theme.button("Load model…", px(124), primary=not self._model_path):
+        if theme.button("Load model…", primary=not self._model_path):
             self._open_file_dialog()
         imgui.end_disabled()
+        button_width = imgui.get_item_rect_size().x
         imgui.same_line(0, px(12))
         name = Path(self._model_path).name if self._model_path else "Test cube"
         imgui.align_text_to_frame_padding()
-        imgui.text(theme.shorten(name, px(PANEL_W - 32 - 124 - 12)))
+        imgui.text(theme.shorten(name, px(PANEL_W - 32 - 12) - button_width))
         if self._model_path:
             theme.tooltip(self._model_path)
 
